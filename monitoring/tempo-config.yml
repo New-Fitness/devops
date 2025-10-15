@@ -28,12 +28,11 @@ metrics_generator:
 
 storage:
   trace:
-    block:
-      backend: local
+    backend: local
+    local:
+      path: /var/tempo/traces
       pool:
         max_workers: 100
         queue_depth: 10000
-      local:
-        path: /var/tempo/traces
     wal:
       path: /var/tempo/wal
