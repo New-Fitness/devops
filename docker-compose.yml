@@ -1,12 +1,51 @@
-version: '3.8'
-
 networks:
   newfitness:
     driver: bridge
 
 services:
+  postgres:
+    image: postgres:16
+    container_name: grafana-postgres
+    environment:
+      POSTGRES_USER: grafana
+      POSTGRES_PASSWORD: grafana
+      POSTGRES_DB: grafana
+    volumes:
+      - ./monitoring/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grafana"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - newfitness
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_DATABASE_TYPE=postgres
+      - GF_DATABASE_HOST=postgres:5432
+      - GF_DATABASE_NAME=grafana
+      - GF_DATABASE_USER=grafana
+      - GF_DATABASE_PASSWORD=grafana
+    volumes:
+      - ./monitoring/grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    networks:
+      - newfitness
+
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus:latest
     container_name: prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
@@ -14,36 +53,20 @@ services:
       - "9090:9090"
     networks:
       - newfitness
-
-  grafana:
-    image: grafana/grafana
-    container_name: grafana
-    ports:
-      - "3000:3000"
-    environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-    volumes:
-      - ./monitoring/grafana:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
-    depends_on:
-      - prometheus
-    networks:
-      - newfitness
-
   loki:
-    image: grafana/loki
+    image: grafana/loki:3.1.0
     container_name: loki
     ports:
       - "3100:3100"
+    command: -config.file=/etc/loki/config.yml
     volumes:
       - ./monitoring/loki-config.yml:/etc/loki/config.yml
-    command: -config.file=/etc/loki/config.yml
+      - ./monitoring/loki-data:/var/loki
     networks:
       - newfitness
 
   promtail:
-    image: grafana/promtail
+    image: grafana/promtail:3.1.0
     container_name: promtail
     volumes:
       - /var/log:/var/log
@@ -54,11 +77,14 @@ services:
       - newfitness
 
   tempo:
-    image: grafana/tempo
+    image: grafana/tempo:2.5.0
     container_name: tempo
     ports:
       - "3200:3200"
+      - "4317:4317"   # gRPC OTLP
+      - "4318:4318"   # HTTP OTLP
     volumes:
       - ./monitoring/tempo-config.yml:/etc/tempo/config.yml
+      - ./monitoring/tempo-data:/var/tempo
     networks:
       - newfitness
